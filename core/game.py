@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import random
+from dataclasses import asdict, replace
 
 import pygame
 
@@ -50,10 +51,12 @@ from core.constants import (
     PLAYER_START_Y,
     SCREEN_HEIGHT,
     SCREEN_WIDTH,
+    SHIELD_CHARGES,
     WINDOW_TITLE,
 )
 from core import i18n
 from core.i18n import t
+from core.profiles import ProfileStore, SavedRun, ScoreEntry
 from core.settings import VOLUME_STEPS, Settings
 from core.story import scene
 from core.types import GameState, Position
@@ -97,12 +100,22 @@ class Game:
         story_line: Index of the current line in that scene.
         settings: Saved player options (language, volumes, display).
         settings_return: Screen to go back to when leaving the settings menu.
+        store: Saved player data (names, runs in progress, best scores).
+        player_name: Who is playing the current run.
+        run_active: Whether a run is in progress (saved as it goes, and scored when it ends).
+        level_start: The run as it was at the start of this level; a retry goes back to it.
+        last_result: (score, best score, rank) of the last run recorded, for the end screens.
         input_handler: Keyboard input reader.
         renderer: Rendering system.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, store: ProfileStore | None = None) -> None:
         """Initialize pygame, core systems, and the player."""
+        self.store = store if store is not None else ProfileStore()
+        self.player_name = self.store.last_name
+        self.run_active = False
+        self.level_start: SavedRun | None = None
+        self.last_result: tuple[int, int, int | None] | None = None
         audio.init()
         pygame.init()
         pygame.font.init()
@@ -156,15 +169,22 @@ class Game:
 
     def start_level(self, level: int) -> None:
         """Reset actors and begin the requested level."""
-        self.level = level
         self.banked_score += self.player.score
         self.player = self._new_player()
-        self.wave = 0
+        self._enter_level(level, 0)
+        self.level_start = self._capture_run(level, 0)
+        self._autosave()
+
+    def _enter_level(self, level: int, wave: int) -> None:
+        """Set the scene for a wave of a level, with the current player already in place."""
+        self.level = level
+        self.wave = wave
         self.wave_count = LEVEL_WAVES.get(level, 3)
-        self.camera_x = 0.0
+        self.camera_x = float(wave * SCREEN_WIDTH)
+        self.player.position.x += self.camera_x
         self.advancing = False
         self.renderer.set_level(level, self.wave_count)
-        self.enemies = self._spawn_wave(level, 0)
+        self.enemies = self._spawn_wave(level, wave)
         self.pickups = []
         self.outro_timer: float | None = None
         self.allies = []
@@ -199,6 +219,7 @@ class Game:
         """Process pygame window events."""
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
+                self._record_score()
                 self.running = False
                 self.state = GameState.QUIT
             elif event.type == pygame.KEYDOWN:
@@ -267,13 +288,21 @@ class Game:
 
         if not self.player.is_alive():
             self.state = GameState.GAME_OVER
+            self._record_score()
+            if self.run_active and self.level_start is not None:  # falling costs the level, saved or not
+                self.store.set_run(self.player_name, self.level_start)
             audio.play("game_over")
         else:
             if self.level < MAX_LEVEL:
                 self.state = GameState.LEVEL_COMPLETE
+                self._save_next_level()
                 audio.play("level_complete")
             else:
                 self.state = GameState.FINAL_VICTORY
+                self._record_score()
+                if self.run_active:
+                    self.store.clear_run(self.player_name)
+                self.run_active = False
                 audio.play("victory")
 
     def render(self) -> None:
@@ -420,10 +449,7 @@ class Game:
                 self.start_story(self.level + 1)
             elif confirm:
                 audio.play("ui_confirm")
-                self.banked_score = 0
-                self._reset_bonuses()
-                self.player = self._new_player()
-                self.start_story(1)
+                self.begin_run()
         elif self.state == GameState.STORY and confirm:
             audio.play("ui_tick")
             self._advance_story()
@@ -443,7 +469,7 @@ class Game:
             self.start_story("ending")
         elif self.state == GameState.GAME_OVER and confirm:
             audio.play("ui_confirm")
-            self.start_level(self.level)
+            self._retry_level()
         elif (key == pygame.K_r or scancode == pygame.KSCAN_R) and self.state == GameState.GAME_OVER:
             audio.play("ui_confirm")
             self._return_home()
@@ -466,6 +492,106 @@ class Game:
             self.state = GameState.LEVEL_COMPLETE
         else:
             self._return_home()
+
+    # ------------------------------------------------------------------
+    # Runs: starting, saving, continuing, scoring
+    # ------------------------------------------------------------------
+
+    def begin_run(self) -> None:
+        """Start a new run with the chosen hero and difficulty."""
+        self.banked_score = 0
+        self._reset_bonuses()
+        self.player = self._new_player()
+        self.level = 1
+        self.run_active = True
+        self.last_result = None
+        self.start_story(1)
+
+    def resume_run(self, name: str) -> None:
+        """Continue a player's saved run from the start of the wave it was saved at."""
+        run = self.store.get_run(name)
+        if run is None:
+            return
+        self.player_name = name
+        self.store.set_last_name(name)
+        self.run_active = True
+        self.last_result = None
+        self.swap_mode = False
+        self.level = run.level
+        self.selected_index = CHARACTER_NAMES.index(run.character)
+        self.difficulty_index = DIFFICULTIES.index(run.difficulty)
+        self._restore_score(run)
+        if run.wave == 0:  # between levels: pick up at the next level's story
+            self.start_story(run.level)
+            return
+        self.player.hp = max(1, round(self.player.max_hp * run.hp_ratio))
+        self.player.fury = min(FURY_MAX, run.fury)
+        self.player.shield_charges = min(PELT_SHIELD_CAP, run.shield_charges)
+        self._enter_level(run.level, run.wave)
+        self.level_start = SavedRun(**run.level_start) if run.level_start else replace(run, wave=0, hp_ratio=1.0)
+        self._on_wave_start()
+
+    def _restore_score(self, run: SavedRun) -> None:
+        """Set the score and bonus progress to a saved run's, with a fresh player."""
+        self.banked_score = run.score
+        self.player = self._new_player()
+        self._reset_bonuses()
+        self.ally_calls = min(ALLY_MAX_CALLS, run.ally_calls)
+        self.ally_points_mark = run.ally_points_mark
+        self.ally_cost = run.ally_cost
+        self.rally_points_mark = run.rally_points_mark
+        self.rally_best_chain = run.rally_best_chain
+        self.rally_earned = run.rally_earned
+        self.rally_showcased = run.rally_showcased
+
+    def _retry_level(self) -> None:
+        """Start the level again with the score and bonuses it began with (so falling never earns points)."""
+        if self.level_start is not None:
+            self._restore_score(self.level_start)
+        self.start_level(self.level)
+
+    def _capture_run(self, level: int, wave: int) -> SavedRun:
+        """The current run as saved data, to continue from the given wave."""
+        player = self.player
+        return SavedRun(
+            level=level,
+            wave=wave,
+            character=self.character_name,
+            difficulty=self.difficulty,
+            hp_ratio=max(0.01, min(1.0, player.hp / player.max_hp)),
+            fury=player.fury,
+            shield_charges=player.shield_charges,
+            score=int(self.score),
+            ally_calls=self.ally_calls,
+            ally_points_mark=int(self.ally_points_mark),
+            ally_cost=self.ally_cost,
+            rally_points_mark=int(self.rally_points_mark),
+            rally_best_chain=self.rally_best_chain,
+            rally_earned=self.rally_earned,
+            rally_showcased=self.rally_showcased,
+        )
+
+    def _autosave(self) -> None:
+        """Save the run at the start of the current wave."""
+        if not (self.run_active and self.player_name):
+            return
+        run = self._capture_run(self.level, self.wave)
+        run.level_start = asdict(self.level_start) if self.level_start is not None else None
+        self.store.set_run(self.player_name, run)
+
+    def _save_next_level(self) -> None:
+        """A level is won: continuing goes on to the next one with a rested hero."""
+        if self.run_active and self.player_name:
+            run = self._capture_run(self.level + 1, 0)
+            self.store.set_run(self.player_name, replace(run, hp_ratio=1.0, fury=0.0, shield_charges=SHIELD_CHARGES))
+
+    def _record_score(self) -> None:
+        """Enter the run's current score in the table (only a player's best is kept)."""
+        if not (self.run_active and self.player_name):
+            return
+        score = int(self.score)
+        rank = self.store.submit_score(ScoreEntry(self.player_name, score, self.level, self.character_name, self.difficulty))
+        self.last_result = (score, self.store.best_score(self.player_name), rank)
 
     # ------------------------------------------------------------------
     # Settings
@@ -769,6 +895,8 @@ class Game:
         audio.play("shield")
 
     def _return_home(self) -> None:
+        self._record_score()
+        self.run_active = False
         self.swap_mode = False
         self.state = GameState.HOME
         self.home_index = 0
@@ -797,6 +925,7 @@ class Game:
             self.advancing = False
             self.wave += 1
             self.enemies = self._spawn_wave(self.level, self.wave)
+            self._autosave()
             self._on_wave_start()
 
     def _spawn_wave(self, level: int, wave: int) -> list[Enemy]:
