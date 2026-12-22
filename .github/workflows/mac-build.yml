@@ -1,0 +1,69 @@
+name: Mac build
+
+on:
+  push:
+    branches: [mac-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-15, chip: AppleSilicon}
+          - {os: macos-15-intel, chip: Intel}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pygame==2.6.1 pyinstaller pillow
+      - run: >
+          pyinstaller --noconfirm --windowed --name LOWSCORE --icon assets/icon.png
+          --osx-bundle-identifier com.bermannir.lowscore --add-data "assets:assets" main.py
+
+      - name: Launch test
+        env:
+          SDL_AUDIODRIVER: dummy
+        run: |
+          mkdir smoke
+          "dist/LOWSCORE.app/Contents/MacOS/LOWSCORE" > smoke/log.txt 2>&1 &
+          GAME=$!
+          sleep 40
+          screencapture -x smoke/screenshot.png || true
+          cat smoke/log.txt
+          kill -0 $GAME || { echo "The game closed by itself"; exit 1; }
+          kill $GAME
+          ! grep -q Traceback smoke/log.txt
+          ls -d "$HOME/Library/Application Support/LOWSCORE"
+          codesign --verify --deep --strict "dist/LOWSCORE.app"
+          file "dist/LOWSCORE.app/Contents/MacOS/LOWSCORE"
+
+      # A disk image, because the artifact zip drops the permissions an app needs to run.
+      - name: Make disk image
+        run: |
+          mkdir dmg
+          ditto "dist/LOWSCORE.app" "dmg/LOWSCORE.app"
+          ln -s /Applications dmg/Applications
+          for try in 1 2 3; do
+            hdiutil create -volname LOWSCORE -srcfolder dmg -format UDZO -ov "LOWSCORE-${{ matrix.chip }}.dmg" && break
+            sleep 5
+          done
+          hdiutil verify "LOWSCORE-${{ matrix.chip }}.dmg"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch-test-${{ matrix.chip }}
+          path: smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LOWSCORE-Mac-${{ matrix.chip }}
+          path: "*.dmg"
+          if-no-files-found: error

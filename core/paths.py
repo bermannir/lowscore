@@ -14,8 +14,15 @@ import pygame
 
 RESOURCE_DIR = Path(__file__).resolve().parent.parent
 
-# A one-file exe unpacks to a temp folder that is wiped on exit, so saves must live beside the exe.
-DATA_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else RESOURCE_DIR
+if not getattr(sys, "frozen", False):
+    DATA_DIR = RESOURCE_DIR
+elif sys.platform == "darwin":
+    # macOS may run a downloaded app from a read-only location, so saves can't live beside it.
+    DATA_DIR = Path.home() / "Library" / "Application Support" / "LOWSCORE"
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+else:
+    # A one-file exe unpacks to a temp folder that is wiped on exit, so saves must live beside the exe.
+    DATA_DIR = Path(sys.executable).resolve().parent
 
 
 def hebrew_font(kind: str, size: int, bold: bool = True) -> pygame.font.Font:
