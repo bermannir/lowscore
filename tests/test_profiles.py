@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from core.profiles import ProfileStore, SavedRun, ScoreEntry, clean_name
 
@@ -100,6 +101,33 @@ class ProfileStoreTest(unittest.TestCase):
         store = ProfileStore(Path(self.tmp.name) / "missing" / "profiles.json")
         store.set_run("Dana", make_run())
         self.assertIsNotNone(store.get_run("Dana"))
+
+    def test_absurd_numbers_are_skipped(self):
+        self.store.set_run("Good", make_run())
+        self.store.set_run("Bad", make_run())
+        original = self.path.read_text(encoding="utf-8")
+        for field in ("hp_ratio", "fury", "score"):
+            with self.subTest(field=field):
+                data = json.loads(original)
+                next(r for r in data["runs"] if r["name"] == "Bad")["run"][field] = 10 ** 400
+                self.path.write_text(json.dumps(data), encoding="utf-8")
+                self.assertEqual([n for n, _ in ProfileStore(self.path).saved_runs()], ["Good"])
+
+    def test_unknown_keys_are_dropped(self):
+        run = make_run(level_start=dict(make_run(wave=0).__dict__))
+        self.store.set_run("Dana", run)
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        data["runs"][0]["run"]["level_start"]["new_field"] = 1
+        self.path.write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(ProfileStore(self.path).get_run("Dana"), run)
+
+    def test_unreadable_file_is_not_overwritten(self):
+        self.store.set_run("Dana", make_run())
+        original = self.path.read_bytes()
+        with mock.patch.object(Path, "read_bytes", side_effect=PermissionError):
+            store = ProfileStore(self.path)
+        store.set_last_name("Avi")
+        self.assertEqual(self.path.with_name("profiles.json.bak").read_bytes(), original)
 
 
 if __name__ == "__main__":

@@ -294,6 +294,8 @@ class Game:
             return
         if self.outro_timer is None:
             self.outro_timer = OUTRO_DELAY
+            if not self.player.is_alive():
+                self._save_level_start()  # already now, so quitting during the fall isn't a way out
             if not self.player.is_alive() and not self.player.knocked:
                 self.player.knock_down(-self.player.face_sign)
         self.outro_timer -= dt
@@ -303,8 +305,7 @@ class Game:
         if not self.player.is_alive():
             self.state = GameState.GAME_OVER
             self._record_score()
-            if self.run_active and self.level_start is not None:  # falling costs the level, saved or not
-                self.store.set_run(self.player_name, self.level_start)
+            self._save_level_start()
             audio.play("game_over")
         else:
             if self.level < MAX_LEVEL:
@@ -505,6 +506,7 @@ class Game:
                 # Changing heroes between levels: keep the run's score and go on to the next level.
                 audio.play("ui_confirm")
                 self.swap_mode = False
+                self._save_next_level()  # again, now with the new hero
                 self.start_story(self.level + 1)
             elif confirm:
                 audio.play("ui_confirm")
@@ -567,6 +569,8 @@ class Game:
         if self.state != GameState.NAME_ENTRY:
             return
         current = "" if self.name_prefilled else self.name_text
+        if text.isspace() and current.endswith(" "):
+            return
         # Keep a space being typed between words, but never a leading or double one (or the SPACE that opened this screen).
         typed = clean_name(current + text)
         if text.endswith(" ") and current and not current.endswith(" ") and len(typed) < MAX_NAME_LENGTH:
@@ -704,6 +708,11 @@ class Game:
         run = self._capture_run(self.level, self.wave)
         run.level_start = asdict(self.level_start) if self.level_start is not None else None
         self.store.set_run(self.player_name, run)
+
+    def _save_level_start(self) -> None:
+        """The hero fell: continuing goes back to the start of the level, just like a retry."""
+        if self.run_active and self.player_name and self.level_start is not None:
+            self.store.set_run(self.player_name, replace(self.level_start, character=self.character_name))
 
     def _save_next_level(self) -> None:
         """A level is won: continuing goes on to the next one with a rested hero."""

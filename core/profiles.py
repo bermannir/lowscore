@@ -8,7 +8,6 @@ Used by: core.game (saving, continuing, score table) and ui.renderer (table rows
 from __future__ import annotations
 
 import json
-import math
 import os
 import re
 from dataclasses import asdict, dataclass, fields
@@ -19,6 +18,7 @@ from core.constants import CHARACTER_HP, DIFFICULTIES, LEVEL_WAVES, MAX_LEVEL
 PROFILES_PATH = Path(__file__).resolve().parent.parent / "profiles.json"
 MAX_NAME_LENGTH = 12
 TABLE_SIZE = 10
+MAX_NUMBER = 10 ** 12  # anything bigger in a file is damage, not a score
 
 _NOT_ALLOWED = re.compile(r"[^A-Za-z0-9א-ת '\-׳״]")
 
@@ -77,6 +77,7 @@ class ProfileStore:
     def __init__(self, path: Path = PROFILES_PATH) -> None:
         self.path = path
         self.last_name = ""
+        self._writable = True
         self._runs: list[tuple[str, SavedRun]] = []  # most recently saved first
         self._scores: list[ScoreEntry] = []  # best first; ties keep the earlier result first
         self._load()
@@ -126,7 +127,13 @@ class ProfileStore:
     def _load(self) -> None:
         try:
             raw = self.path.read_bytes()
-        except OSError:
+        except FileNotFoundError:
+            return
+        except OSError:  # it exists but can't be read: move it aside so saving doesn't destroy it
+            try:
+                os.replace(self.path, self.path.with_name(self.path.name + ".bak"))
+            except OSError:
+                self._writable = False
             return
         try:
             data = json.loads(raw.decode("utf-8"))
@@ -149,6 +156,8 @@ class ProfileStore:
                 self._add_score(entry)
 
     def _write(self) -> None:
+        if not self._writable:
+            return
         data = {
             "last_name": self.last_name,
             "runs": [{"name": name, "run": asdict(run)} for name, run in self._runs],
@@ -175,11 +184,11 @@ def _valid_name(value: object) -> str | None:
 
 
 def _is_number(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= MAX_NUMBER
 
 
 def _is_count(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= MAX_NUMBER
 
 
 def _is_choice(value: object, choices) -> bool:
@@ -194,6 +203,11 @@ def _parse_run(data: object) -> SavedRun | None:
         run = SavedRun(**{field.name: data[field.name] for field in fields(SavedRun)})
     except KeyError:
         return None
+    if run.level_start is not None:
+        start = _parse_run(run.level_start)
+        if start is None:
+            return None
+        run.level_start = asdict(start)
     counts = (
         run.level, run.wave, run.shield_charges, run.score, run.ally_calls, run.ally_points_mark,
         run.ally_cost, run.rally_points_mark, run.rally_best_chain,
@@ -209,7 +223,6 @@ def _parse_run(data: object) -> SavedRun | None:
         and run.ally_cost > 0
         and isinstance(run.rally_earned, bool)
         and isinstance(run.rally_showcased, bool)
-        and (run.level_start is None or _parse_run(run.level_start) is not None)
     )
     return run if valid else None
 

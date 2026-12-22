@@ -328,8 +328,8 @@ def class_title(title: str) -> str:
 
 
 _HEBREW = re.compile(r"[֐-׿]")
-_HEBREW_RUN = re.compile(r"[א-ת](?:[א-ת '\-׳״]*[א-ת])?")  # Hebrew words with what joins them
-_LTR_TOKEN = r"[+\-]?[A-Za-z0-9](?:[A-Za-z0-9%.,:/+\-]*[A-Za-z0-9%])?"
+_HEBREW_RUN = re.compile(r"[א-ת](?:[א-ת0-9 '\-׳״]*[א-ת0-9'׳״])?")  # Hebrew words, and numbers among them
+_LTR_TOKEN = r"[+\-]?[A-Za-z0-9](?:[A-Za-z0-9%.,:/+'\-]*[A-Za-z0-9%])?"
 _LTR_RUN = re.compile(rf"{_LTR_TOKEN}(?:\s+{_LTR_TOKEN})*")
 _MIRROR = str.maketrans("()[]<>{}", ")(][><}{")
 
@@ -337,6 +337,10 @@ _MIRROR = str.maketrans("()[]<>{}", ")(][><}{")
 def has_hebrew(text: str) -> bool:
     """Return True if the text contains Hebrew letters."""
     return bool(_HEBREW.search(text))
+
+
+def _reverse_keeping_numbers(text: str) -> str:
+    return re.sub(r"[0-9]+", lambda match: match.group()[::-1], text[::-1])
 
 
 def visual(text: str) -> str:
@@ -351,7 +355,7 @@ def visual(text: str) -> str:
     if not _HEBREW.search(text):
         return text
     if not is_rtl():
-        return _HEBREW_RUN.sub(lambda match: match.group()[::-1], text)
+        return _HEBREW_RUN.sub(lambda match: _reverse_keeping_numbers(match.group()), text)
     parts: list[tuple[bool, str]] = []
     position = 0
     for match in _LTR_RUN.finditer(text):

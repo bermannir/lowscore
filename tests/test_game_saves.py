@@ -156,6 +156,31 @@ class SavedRunTest(GameTestCase):
                     self.game.resume_run("Dana")
                     self.assertEqual((self.game.level, self.game.wave), (level, wave))
 
+    def test_hero_changed_after_a_level_is_saved(self):
+        self.start()
+        self.finish_level()
+        for key in (pygame.K_c, pygame.K_RIGHT, pygame.K_RETURN):
+            self.game._handle_keydown(key)
+        self.assertEqual(self.game.state, GameState.STORY)
+        run = self.store.get_run("Dana")
+        self.assertEqual((run.character, run.level), (self.game.character_name, 2))
+
+    def test_quitting_while_falling_still_costs_the_level(self):
+        self.start()
+        self.reach_wave(2)
+        self.game.player.hp = 0
+        self.game.update(0.01)
+        self.assertEqual(self.game.state, GameState.LEVEL)  # the fall is still playing
+        self.game._return_home()
+        self.assertEqual(self.store.get_run("Dana").wave, 0)
+
+    def test_save_after_death_keeps_the_current_hero(self):
+        self.start()
+        self.reach_wave(2)
+        self.game.selected_index = 4
+        self.die()
+        self.assertEqual(self.store.get_run("Dana").character, self.game.character_name)
+
 
 if __name__ == "__main__":
     unittest.main()

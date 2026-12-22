@@ -154,6 +154,12 @@ class MenuTest(GameTestCase):
                     g.state = GameState.CONFIRM_OVERWRITE
                     g.render()
 
+    def test_double_space_is_typed_once(self):
+        self.choose_home("menu_start")
+        for letter in "ab  c":
+            self.game._handle_text(letter)
+        self.assertEqual(self.game.name_text, "ab c")
+
 
 if __name__ == "__main__":
     unittest.main()
