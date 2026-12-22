@@ -292,6 +292,7 @@ def class_title(title: str) -> str:
 
 
 _HEBREW = re.compile(r"[֐-׿]")
+_HEBREW_RUN = re.compile(r"[א-ת](?:[א-ת '\-׳״]*[א-ת])?")  # Hebrew words with what joins them
 _LTR_TOKEN = r"[+\-]?[A-Za-z0-9](?:[A-Za-z0-9%.,:/+\-]*[A-Za-z0-9%])?"
 _LTR_RUN = re.compile(rf"{_LTR_TOKEN}(?:\s+{_LTR_TOKEN})*")
 _MIRROR = str.maketrans("()[]<>{}", ")(][><}{")
@@ -308,10 +309,13 @@ def visual(text: str) -> str:
 
     Hebrew runs are reversed (with brackets mirrored) and the runs are laid out
     right to left; embedded Latin/number runs keep their own reading order.
-    Strings without Hebrew are returned unchanged.
+    Strings without Hebrew are returned unchanged. In English the line itself reads
+    left to right, so only the Hebrew inside it (e.g. a player's name) is reversed.
     """
     if not _HEBREW.search(text):
         return text
+    if not is_rtl():
+        return _HEBREW_RUN.sub(lambda match: match.group()[::-1], text)
     parts: list[tuple[bool, str]] = []
     position = 0
     for match in _LTR_RUN.finditer(text):

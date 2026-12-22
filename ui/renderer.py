@@ -126,11 +126,15 @@ class Renderer:
         rtl = i18n.is_rtl()
         # Pure-English text (the game title, numbers, key names) keeps the original Latin fonts in Hebrew mode.
         self._latin_twin: dict[int, pygame.font.Font] = {}
+        # Hebrew text (a player's name) in English mode needs a font that has the letters.
+        self._hebrew_twin: dict[int, pygame.font.Font] = {}
         for attribute, (kind, size, bold) in specs.items():
             latin = pygame.font.SysFont(SERIF_FONTS if kind == "serif" else SANS_FONTS, size, bold=bold)
-            font = pygame.font.SysFont(HEBREW_SERIF_FONTS if kind == "serif" else HEBREW_SANS_FONTS, size, bold=bold) if rtl else latin
+            hebrew = pygame.font.SysFont(HEBREW_SERIF_FONTS if kind == "serif" else HEBREW_SANS_FONTS, size, bold=bold)
+            font = hebrew if rtl else latin
             setattr(self, attribute, font)
             self._latin_twin[id(font)] = latin
+            self._hebrew_twin[id(font)] = hebrew
         self._text_cache.clear()
         if hasattr(self, "effects"):
             self.effects.load_fonts()
@@ -1175,9 +1179,9 @@ class Renderer:
         return image
 
     def _font_for(self, font: pygame.font.Font, text: str) -> pygame.font.Font:
-        """Use the Latin twin of a Hebrew font for text with no Hebrew in it (nicer, and always has the glyphs)."""
+        """The font to draw this text in: one with Hebrew letters if it has any, otherwise the nicer Latin one."""
         if i18n.has_hebrew(text):
-            return font
+            return self._hebrew_twin.get(id(font), font)
         return self._latin_twin.get(id(font), font)
 
     def _blit_text(
