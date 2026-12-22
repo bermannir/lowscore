@@ -34,6 +34,7 @@ from core.constants import (
 )
 from core import i18n
 from core.i18n import t
+from core.paths import hebrew_font
 from core.profiles import ScoreEntry
 from core.story import chapter_title, scene
 from core.types import Position, Vector2
@@ -43,9 +44,6 @@ from ui.effects import Effects
 
 SERIF_FONTS = "baskerville,georgia,palatino,timesnewroman,serif"
 SANS_FONTS = "avenirnext,avenir,helveticaneue,helvetica,arial"
-# Baskerville, Georgia and Avenir have no Hebrew letters; these have Hebrew and Latin.
-HEBREW_SERIF_FONTS = "timesnewroman,arial"
-HEBREW_SANS_FONTS = "arial,lucidagrande"
 
 LIST_ROWS = 8  # options a scrolling menu shows at once
 
@@ -133,7 +131,7 @@ class Renderer:
         self._hebrew_twin: dict[int, pygame.font.Font] = {}
         for attribute, (kind, size, bold) in specs.items():
             latin = pygame.font.SysFont(SERIF_FONTS if kind == "serif" else SANS_FONTS, size, bold=bold)
-            hebrew = pygame.font.SysFont(HEBREW_SERIF_FONTS if kind == "serif" else HEBREW_SANS_FONTS, size, bold=bold)
+            hebrew = hebrew_font(kind, size, bold)
             font = hebrew if rtl else latin
             setattr(self, attribute, font)
             self._latin_twin[id(font)] = latin
