@@ -34,6 +34,7 @@ from core.constants import (
 )
 from core import i18n
 from core.i18n import t
+from core.profiles import ScoreEntry
 from core.story import chapter_title, scene
 from core.types import Position, Vector2
 from systems.audio import VOLUME_LEVELS, audio
@@ -45,6 +46,8 @@ SANS_FONTS = "avenirnext,avenir,helveticaneue,helvetica,arial"
 # Baskerville, Georgia and Avenir have no Hebrew letters; these have Hebrew and Latin.
 HEBREW_SERIF_FONTS = "timesnewroman,arial"
 HEBREW_SANS_FONTS = "arial,lucidagrande"
+
+LIST_ROWS = 8  # options a scrolling menu shows at once
 
 GOLD = (232, 190, 105)
 PARCHMENT = (226, 208, 170)
@@ -230,15 +233,20 @@ class Renderer:
         hint: str,
         color: tuple[int, int, int],
         menu: tuple[list[str], int] | None = None,
+        note: str = "",
     ) -> None:
-        """Render a cinematic title, win, or failure screen; menu=(options, selected) shows a menu instead of the prompt."""
+        """
+        Render a cinematic title, win, or failure screen.
+
+        menu=(options, selected) shows a menu instead of the prompt; note is an extra line below the hint.
+        """
         now = self._begin_menu_frame()
         figures = (
             (art.PLAYER_LOOK, 330, 560, 1, 2.2, 0.0),
             (art.ENEMY_LOOKS[0], 870, 560, -1, 2.2, 1.3),
         )
         self._draw_menu_backdrop(now, dim=figures)
-        self._draw_text_band(110, 470 if menu is not None else 380)
+        self._draw_text_band(110, 330 + len(menu[0]) * 44 if menu is not None else 420 if note else 380)
 
         heading = self._metal_text(title, self.font_title, color)
         # Blur on an opaque black base so transparent pixels don't add light.
@@ -265,7 +273,85 @@ class Renderer:
             hint_y = 348
         hint_image = self._metal_text(hint, self.font_hint, MENU_HINT)
         self.screen.blit(hint_image, hint_image.get_rect(center=(SCREEN_WIDTH // 2, hint_y)))
+        if note:
+            note_image = self._metal_text(note, self.font_name, GOLD)
+            self.screen.blit(note_image, note_image.get_rect(center=(SCREEN_WIDTH // 2, hint_y + 38)))
 
+        self.flip_display()
+
+    def _draw_menu_frame(self, title: str, hint: str) -> None:
+        """The torch-lit hall with a heading at the top and a key hint at the bottom."""
+        self._draw_overlay_background(in_game=False)
+        heading = self._metal_text(title, self.font_heading, GOLD)
+        self.screen.blit(heading, heading.get_rect(center=(SCREEN_WIDTH // 2, 58)))
+        self._draw_divider(SCREEN_WIDTH // 2, 94, 180, GOLD)
+        hint_image = self._metal_text(hint, self.font_hint, MENU_HINT)
+        self.screen.blit(hint_image, hint_image.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT - 26)))
+
+    def render_list_menu(self, title: str, options: list[str], index: int, hint: str) -> None:
+        """Render a titled menu; a long one scrolls to keep the selected option in view."""
+        self._draw_menu_frame(title, hint)
+        first = max(0, min(index - LIST_ROWS // 2, len(options) - LIST_ROWS))
+        shown = options[first:first + LIST_ROWS]
+        top = 160 if len(options) > 4 else 240
+        self._draw_menu_list(shown, index - first, top)
+        cx = SCREEN_WIDTH // 2
+        if first > 0:
+            y = top - 34
+            pygame.draw.polygon(self.screen, MENU_HINT, [(cx, y - 6), (cx - 9, y + 4), (cx + 9, y + 4)])
+        if first + len(shown) < len(options):
+            y = top + len(shown) * 44 - 8
+            pygame.draw.polygon(self.screen, MENU_HINT, [(cx, y + 6), (cx - 9, y - 4), (cx + 9, y - 4)])
+        self.flip_display()
+
+    def render_name_entry(self, name: str, hint: str, selected: bool = False) -> None:
+        """Render the name box; selected marks a suggested name that typing will replace."""
+        self._draw_menu_frame(t("name_title"), hint)
+        box = pygame.Rect(0, 0, 520, 84)
+        box.center = (SCREEN_WIDTH // 2, 280)
+        self._draw_panel(box)
+        pygame.draw.rect(self.screen, GOLD, box, 2, border_radius=10)
+        image = self._metal_text(name or " ", self.font_heading, MENU_TEXT)
+        rect = image.get_rect(center=box.center)
+        if selected:
+            pygame.draw.rect(self.screen, (92, 70, 40), rect.inflate(16, 4), border_radius=6)
+        self.screen.blit(image, rect)
+        if pygame.time.get_ticks() % 1000 < 600:  # the caret sits where the next letter goes
+            rtl = i18n.has_hebrew(name) or (not name and i18n.is_rtl())
+            x = (rect.left - 4 if rtl else rect.right + 2) if name else box.centerx
+            pygame.draw.rect(self.screen, GOLD, (x, box.centery - 22, 3, 44))
+        self.flip_display()
+
+    def render_scores(self, entries: list[ScoreEntry], current: str) -> None:
+        """Render the score table, best first, with the current player's row highlighted."""
+        self._draw_menu_frame(t("menu_scores"), t("scores_back"))
+        if not entries:
+            empty = self._metal_text(t("scores_empty"), self.font_prompt, MENU_TEXT)
+            self.screen.blit(empty, empty.get_rect(center=(SCREEN_WIDTH // 2, 290)))
+            self.flip_display()
+            return
+        row_h = 37
+        panel = pygame.Rect(0, 112, 980, 44 + row_h * len(entries) + 8)
+        panel.centerx = SCREEN_WIDTH // 2
+        self._draw_panel(panel)
+        columns = (40, 190, 380, 520, 670, 850)  # centers, from the reading edge
+        header = ("#", t("col_name"), t("col_score"), t("col_level"), t("col_hero"), t("col_difficulty"))
+        rows = [header] + [
+            (str(rank), entry.name, f"{entry.score:,}", str(entry.level), i18n.hero_name(entry.character), t(f"diff_{entry.difficulty}"))
+            for rank, entry in enumerate(entries, 1)
+        ]
+        for i, row in enumerate(rows):
+            y = panel.top + 24 if i == 0 else panel.top + 44 + (i - 1) * row_h + row_h // 2
+            mine = i > 0 and entries[i - 1].name.casefold() == current.casefold()
+            if mine:
+                band = pygame.Rect(panel.left + 10, y - row_h // 2 + 2, panel.width - 20, row_h - 4)
+                pygame.draw.rect(self.screen, (64, 50, 38), band, border_radius=8)
+                pygame.draw.rect(self.screen, GOLD, band, 1, border_radius=8)
+            tint = MUTED if i == 0 else GOLD if mine else PARCHMENT
+            for offset, text in zip(columns, row):
+                x = panel.right - offset if i18n.is_rtl() else panel.left + offset
+                image = self._metal_text(text, self.font_medium if i == 0 else self.font_hint, tint)
+                self.screen.blit(image, image.get_rect(center=(x, y)))
         self.flip_display()
 
     def render_settings(self, rows: list[tuple[str, str]], index: int, notes: list[str], in_game: bool) -> None:
