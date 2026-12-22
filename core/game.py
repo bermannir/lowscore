@@ -56,6 +56,7 @@ from core.constants import (
 )
 from core import i18n
 from core.i18n import t
+from core.paths import RESOURCE_DIR
 from core.profiles import MAX_NAME_LENGTH, ProfileStore, SavedRun, ScoreEntry, clean_name
 from core.settings import VOLUME_STEPS, Settings
 from core.story import scene
@@ -132,6 +133,7 @@ class Game:
         self.state = GameState.HOME
         self._last_update_state = self.state
         self.running = True
+        pygame.display.set_icon(pygame.image.load(str(RESOURCE_DIR / "assets" / "icon.png")))  # before the window opens
         self.screen = self._open_display()
         pygame.display.set_caption(WINDOW_TITLE)
         self.home_index = 0

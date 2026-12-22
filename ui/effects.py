@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import pygame
 
 from core import i18n
+from core.paths import hebrew_font
 from ui import art
 
 
@@ -79,7 +80,10 @@ class Effects:
 
     def load_fonts(self) -> None:
         """Pick fonts for floating text that can draw the active language (Avenir has no Hebrew)."""
-        family = "arial,lucidagrande" if i18n.is_rtl() else "avenirnext,avenir,helveticaneue,arial"
+        if i18n.is_rtl():
+            self.font, self.font_crit = hebrew_font("sans", 24), hebrew_font("sans", 34)
+            return
+        family = "avenirnext,avenir,helveticaneue,arial"
         self.font = pygame.font.SysFont(family, 24, bold=True)
         self.font_crit = pygame.font.SysFont(family, 34, bold=True)
 

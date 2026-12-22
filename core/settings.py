@@ -12,8 +12,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from core.i18n import LANGUAGES
+from core.paths import DATA_DIR
 
-SETTINGS_PATH = Path(__file__).resolve().parent.parent / "settings.json"
+SETTINGS_PATH = DATA_DIR / "settings.json"
 
 VOLUME_STEPS = 5  # Off, 25%, 50%, 75%, 100%
 

@@ -1,0 +1,52 @@
+name: Windows build
+
+on:
+  push:
+    branches: [windows-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pygame==2.6.1 pyinstaller pillow
+      - run: python -m unittest discover -s tests
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+      - run: pyinstaller --noconfirm --onefile --windowed --name LOWSCORE --icon assets/icon.ico --add-data "assets;assets" main.py
+
+      # A windowed exe that crashes keeps running behind an error dialog,
+      # so the window title is checked as well as the process.
+      - name: Launch test
+        shell: pwsh
+        env:
+          SDL_AUDIODRIVER: dummy
+        run: |
+          New-Item -ItemType Directory smoke | Out-Null
+          Copy-Item dist/LOWSCORE.exe smoke/
+          Start-Process smoke/LOWSCORE.exe -WorkingDirectory $env:TEMP
+          Start-Sleep 45
+          python -c "from PIL import ImageGrab; ImageGrab.grab().save('smoke/screenshot.png')"
+          $titles = Get-Process LOWSCORE -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object MainWindowTitle
+          Write-Host "Windows: $titles"
+          Stop-Process -Name LOWSCORE -Force -ErrorAction SilentlyContinue
+          if (-not ($titles -like "LOWSCORE*")) { throw "The game window did not open" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch-test
+          path: smoke/screenshot.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LOWSCORE-windows
+          path: dist/LOWSCORE.exe

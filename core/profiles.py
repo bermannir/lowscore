@@ -14,8 +14,9 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 from core.constants import CHARACTER_HP, DIFFICULTIES, LEVEL_WAVES, MAX_LEVEL
+from core.paths import DATA_DIR
 
-PROFILES_PATH = Path(__file__).resolve().parent.parent / "profiles.json"
+PROFILES_PATH = DATA_DIR / "profiles.json"
 MAX_NAME_LENGTH = 12
 TABLE_SIZE = 10
 MAX_NUMBER = 10 ** 12  # anything bigger in a file is damage, not a score
