@@ -22,7 +22,7 @@ jobs:
         env:
           SDL_VIDEODRIVER: dummy
           SDL_AUDIODRIVER: dummy
-      - run: pyinstaller --noconfirm --onefile --windowed --name LOWSCORE --add-data "assets;assets" main.py
+      - run: pyinstaller --noconfirm --onefile --windowed --name LOWSCORE --icon assets/icon.ico --add-data "assets;assets" main.py
 
       # A windowed exe that crashes keeps running behind an error dialog,
       # so the window title is checked as well as the process.
