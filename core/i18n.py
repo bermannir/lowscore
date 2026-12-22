@@ -19,7 +19,25 @@ LANGUAGE_NAMES = {"en": "English", "he": "עברית"}
 
 STRINGS: dict[str, dict[str, str]] = {
     "en": {
-        "menu_start": "START GAME",
+        "menu_start": "NEW GAME",
+        "menu_continue": "CONTINUE: {name} · Level {level} · Wave {wave}",
+        "menu_scores": "SCORE TABLE",
+        "continue_title": "CONTINUE",
+        "continue_row": "{name} · Level {level} · Wave {wave} · {score}",
+        "name_title": "ENTER YOUR NAME",
+        "name_hint": "ENTER  confirm     ESC  back",
+        "list_hint": "UP / DOWN  choose     ENTER  select     ESC  back",
+        "overwrite_title": "{name} HAS A SAVED GAME",
+        "overwrite_no": "KEEP THE SAVED GAME",
+        "overwrite_yes": "START OVER",
+        "scores_empty": "No scores yet",
+        "scores_back": "ESC  back",
+        "col_name": "NAME",
+        "col_score": "SCORE",
+        "col_level": "LEVEL",
+        "col_hero": "HERO",
+        "col_difficulty": "DIFFICULTY",
+        "result": "Score {score}  ·  Best {best}  ·  Rank {rank}",
         "menu_settings": "SETTINGS",
         "menu_quit": "QUIT",
         "menu_hint": "UP / DOWN  choose     ENTER  select",
@@ -137,7 +155,25 @@ STRINGS: dict[str, dict[str, str]] = {
         "quit_title": "QUIT TO TITLE",
     },
     "he": {
-        "menu_start": "התחל משחק",
+        "menu_start": "משחק חדש",
+        "menu_continue": "המשך: {name} · שלב {level} · גל {wave}",
+        "menu_scores": "טבלת ניקוד",
+        "continue_title": "המשך משחק",
+        "continue_row": "{name} · שלב {level} · גל {wave} · {score}",
+        "name_title": "הקלדת שם",
+        "name_hint": "ENTER  אישור     ESC  חזרה",
+        "list_hint": "למעלה / למטה  בחירה     ENTER  אישור     ESC  חזרה",
+        "overwrite_title": "קיים משחק שמור: {name}",
+        "overwrite_no": "לשמור את המשחק הקיים",
+        "overwrite_yes": "להתחיל מחדש",
+        "scores_empty": "אין עדיין תוצאות",
+        "scores_back": "ESC  חזרה",
+        "col_name": "שם",
+        "col_score": "ניקוד",
+        "col_level": "שלב",
+        "col_hero": "גיבור",
+        "col_difficulty": "קושי",
+        "result": "ניקוד {score}  ·  שיא {best}  ·  מקום {rank}",
         "menu_settings": "הגדרות",
         "menu_quit": "יציאה",
         "menu_hint": "למעלה / למטה  בחירה     ENTER  אישור",
@@ -292,7 +328,8 @@ def class_title(title: str) -> str:
 
 
 _HEBREW = re.compile(r"[֐-׿]")
-_LTR_TOKEN = r"[+\-]?[A-Za-z0-9](?:[A-Za-z0-9%.,:/+\-]*[A-Za-z0-9%])?"
+_HEBREW_RUN = re.compile(r"[א-ת](?:[א-ת0-9 '\-׳״]*[א-ת0-9'׳״])?")  # Hebrew words, and numbers among them
+_LTR_TOKEN = r"[+\-]?[A-Za-z0-9](?:[A-Za-z0-9%.,:/+'\-]*[A-Za-z0-9%])?"
 _LTR_RUN = re.compile(rf"{_LTR_TOKEN}(?:\s+{_LTR_TOKEN})*")
 _MIRROR = str.maketrans("()[]<>{}", ")(][><}{")
 
@@ -302,16 +339,23 @@ def has_hebrew(text: str) -> bool:
     return bool(_HEBREW.search(text))
 
 
+def _reverse_keeping_numbers(text: str) -> str:
+    return re.sub(r"[0-9]+", lambda match: match.group()[::-1], text[::-1])
+
+
 def visual(text: str) -> str:
     """
     Reorder a right-to-left string into the left-to-right visual order pygame draws.
 
     Hebrew runs are reversed (with brackets mirrored) and the runs are laid out
     right to left; embedded Latin/number runs keep their own reading order.
-    Strings without Hebrew are returned unchanged.
+    Strings without Hebrew are returned unchanged. In English the line itself reads
+    left to right, so only the Hebrew inside it (e.g. a player's name) is reversed.
     """
     if not _HEBREW.search(text):
         return text
+    if not is_rtl():
+        return _HEBREW_RUN.sub(lambda match: _reverse_keeping_numbers(match.group()), text)
     parts: list[tuple[bool, str]] = []
     position = 0
     for match in _LTR_RUN.finditer(text):

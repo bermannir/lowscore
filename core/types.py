@@ -139,6 +139,10 @@ class GameState(Enum):
     """
 
     HOME = auto()
+    NAME_ENTRY = auto()
+    CONFIRM_OVERWRITE = auto()
+    CONTINUE_SELECT = auto()
+    SCORES = auto()
     CHARACTER_SELECT = auto()
     STORY = auto()
     LEVEL = auto()
